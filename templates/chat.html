@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Public Health RAG Chatbot</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            background-color: #f4f7f6;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+        .chat-container {
+            width: 100%;
+            max-width: 600px;
+            height: 80vh;
+            background-color: #ffffff;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        .chat-header {
+            background: linear-gradient(135deg, #007bff, #0056b3);
+            color: white;
+            padding: 16px;
+            text-align: center;
+            font-size: 1.2em;
+            font-weight: bold;
+            border-bottom: 1px solid #ddd;
+        }
+        .chat-box {
+            flex-grow: 1;
+            padding: 20px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+        }
+        .message {
+            padding: 10px 15px;
+            border-radius: 18px;
+            max-width: 80%;
+            line-height: 1.5;
+            word-wrap: break-word;
+        }
+        .user-message {
+            background-color: #e9ecef;
+            color: #333;
+            align-self: flex-end;
+            border-bottom-right-radius: 4px;
+        }
+        .bot-message {
+            background-color: #007bff;
+            color: white;
+            align-self: flex-start;
+            border-bottom-left-radius: 4px;
+        }
+        .bot-message ul { padding-left: 20px; margin: 5px 0 0 0; }
+        .bot-message li { margin-bottom: 5px; }
+        .chat-input {
+            display: flex;
+            padding: 15px;
+            border-top: 1px solid #eee;
+            background-color: #fff;
+        }
+        .chat-input input {
+            flex-grow: 1; border: 1px solid #ccc; border-radius: 20px;
+            padding: 10px 15px; font-size: 1em; outline: none;
+            transition: border-color 0.2s;
+        }
+        .chat-input input:focus { border-color: #007bff; }
+        .chat-input button {
+            background-color: #007bff; color: white; border: none;
+            border-radius: 50%; width: 45px; height: 45px; margin-left: 10px;
+            font-size: 1.5em; cursor: pointer; transition: background-color 0.2s;
+            display: flex; justify-content: center; align-items: center;
+        }
+        .chat-input button:hover { background-color: #0056b3; }
+        .typing-indicator {
+            display: none; align-self: flex-start;
+            background-color: #f1f1f1; border-radius: 18px;
+            padding: 12px 15px; border-bottom-left-radius: 4px;
+        }
+        .typing-indicator span {
+            height: 8px; width: 8px; background-color: #9E9E9E;
+            border-radius: 50%; display: inline-block;
+            animation: bounce 1.3s infinite;
+        }
+        .typing-indicator span:nth-of-type(2) { animation-delay: 0.15s; }
+        .typing-indicator span:nth-of-type(3) { animation-delay: 0.3s; }
+        @keyframes bounce { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+    </style>
+</head>
+<body>
+    <div class="chat-container">
+        <div class="chat-header">🩺 Public Health Assistant</div>
+        <div class="chat-box" id="chatbox">
+            </div>
+        <div class="chat-input">
+            <input type="text" id="userInput" placeholder="Ask a health question..." onkeypress="handleKeyPress(event)">
+            <button onclick="sendMessage()">&#10148;</button>
+        </div>
+    </div>
+
+    <script>
+        const chatbox = document.getElementById("chatbox");
+        const userInput = document.getElementById("userInput");
+
+        function addMessage(content, type) {
+            const messageDiv = document.createElement("div");
+            messageDiv.classList.add("message", type);
+            // This is the key line. It tells the browser to render HTML.
+            messageDiv.innerHTML = content;
+            chatbox.appendChild(messageDiv);
+            scrollToBottom();
+            return messageDiv;
+        }
+
+        function showTypingIndicator() {
+            if (document.getElementById('typingIndicator')) return;
+            const indicator = document.createElement('div');
+            indicator.className = 'typing-indicator';
+            indicator.id = 'typingIndicator';
+            indicator.innerHTML = '<span></span><span></span><span></span>';
+            indicator.style.display = 'block';
+            chatbox.appendChild(indicator);
+            scrollToBottom();
+        }
+
+        function hideTypingIndicator() {
+            const indicator = document.getElementById('typingIndicator');
+            if (indicator) indicator.remove();
+        }
+        
+        function scrollToBottom() {
+            chatbox.scrollTop = chatbox.scrollHeight;
+        }
+
+        async function sendMessage() {
+            const query = userInput.value.trim();
+            if (query === "") return;
+
+            addMessage(query, "user-message");
+            userInput.value = "";
+            showTypingIndicator();
+
+            const eventSource = new EventSource(`/stream?query=${encodeURIComponent(query)}`);
+            const botMessageDiv = addMessage("", "bot-message");
+            let isFirstChunk = true;
+
+            eventSource.onmessage = function(event) {
+                if (isFirstChunk) {
+                    hideTypingIndicator();
+                    isFirstChunk = false;
+                }
+                
+                const data = JSON.parse(event.data);
+                
+                if (data.chunk) {
+                    // This line also uses innerHTML to append the streamed HTML content.
+                    botMessageDiv.innerHTML += data.chunk;
+                } else if (data.error) {
+                    botMessageDiv.innerHTML = `Sorry, an error occurred: ${data.error}`;
+                    eventSource.close();
+                }
+                scrollToBottom();
+            };
+
+            eventSource.onerror = function(err) {
+                console.error("EventSource failed:", err);
+                hideTypingIndicator();
+                if (botMessageDiv.innerHTML === "") {
+                   botMessageDiv.innerHTML = "Failed to connect. Please ensure the server is running.";
+                }
+                eventSource.close();
+            };
+        }
+
+        function handleKeyPress(event) {
+            if (event.key === "Enter") {
+                sendMessage();
+            }
+        }
+    </script>
+</body>
+</html>

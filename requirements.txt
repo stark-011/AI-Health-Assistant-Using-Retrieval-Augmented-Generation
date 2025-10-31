@@ -1,0 +1,8 @@
+openai
+faiss-cpu
+numpy
+PyPDF2
+flask
+python-dotenv
+sentence-transformers
+requests
